@@ -845,5 +845,12 @@
     "tag": "Platform",
     "def_en": "Beta mechanism (launched 2026-11-23) that lets eligible organizations use Anthropic's most capable models under zero-data-retention (ZDR). The frontier tier (e.g. Fable 5.2 / Mythos 5.2) normally requires a 30-day retention window and is not ZDR-eligible; Frontier Safeguards relocates that required retained copy instead of removing it — Anthropic writes encrypted copies of prompts and responses to a storage bucket in the customer's own cloud account, keeping the data inside the customer's control boundary. A daily bucket health check emits external_storage.failed / external_storage.recovered webhooks (the parallel of external_key.* for CMEK). Available on the Claude API, Claude Platform on AWS, and Claude Models on Google Cloud (Anthropic-managed).",
     "def_zh": "beta 機制(2026-11-23 發布),讓符合資格的組織在零資料保留(ZDR)下使用 Anthropic 最強的模型。前沿層(如 Fable 5.2 / Mythos 5.2)通常需要 30 天保留窗口且不符合 ZDR 資格;前沿防護措施不是移除、而是搬遷所需的保留副本 —— Anthropic 把提示與回應的加密副本寫入客戶自己雲端帳號的儲存桶,讓資料留在客戶的控制邊界內。每日對儲存桶做健康檢查,並發出 external_storage.failed / external_storage.recovered webhook(對應 CMEK 的 external_key.*)。可用於 Claude API、Claude Platform on AWS 與 Claude Models on Google Cloud(Anthropic 託管)。"
+  },
+  {
+    "term": "Skills from MCP servers",
+    "zh": "來自 MCP server 的技能",
+    "tag": "Claude Code",
+    "def_en": "Claude Code capability (beta, 2.1.332, 2026-11-25): an MCP server can expose Agent Skills directly, not just tools/resources/prompts. Claude Code lists them in the / menu namespaced as server:skill, alongside project (.claude/skills/) and personal skills. This lets one governed server endpoint distribute both the approved tools and the procedural workflow that drives them, versioned together server-side, instead of engineers hand-copying SKILL.md folders. Paired with the new PreSkillShellCommand hook, which fires as a skill loads and can refuse the skill's inline shell commands before they run — a deterministic gate for skills sourced from a remote server.",
+    "def_zh": "Claude Code 能力(beta,2.1.332,2026-11-25):MCP server 可以直接暴露 Agent Skills,而不只是工具／資源／提示。Claude Code 會把它們列在 / 選單裡,命名空間為 server:skill,與專案技能(.claude/skills/)和個人技能並列。這讓單一受治理的 server 端點同時散佈核准的工具與驅動它們的程序性工作流程,並在 server 端一起版本化,而不必工程師手動複製 SKILL.md 資料夾。搭配新的 PreSkillShellCommand hook:它在技能載入時觸發,能在執行前拒絕該技能的內嵌 shell 指令 —— 是對遠端來源技能的確定性閘門。"
   }
 ]
