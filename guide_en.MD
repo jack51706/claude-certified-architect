@@ -11118,6 +11118,16 @@ Every section so far governs *your* organization's access and spend. **Linked bi
 
 > **Pitfall:** reaching for linked billing to dodge building any usage visibility. It redirects the Anthropic invoice, but your customers still expect an in-product view of their own spend, and you still need per-tenant attribution (§29.9) to honor spend caps and support chargebacks. Billing redirection is not metering.
 
+## 29.12 Enterprise Frontier Safeguards: ZDR for the Most Capable Models
+
+Ordinary **zero-data-retention (ZDR)** means Anthropic stores *nothing* once a request completes — the posture regulated buyers (finance, healthcare, government) often mandate. But the **most capable models** carry a retention requirement that collides with it: Fable 5.2 / Mythos 5.2 (and the frontier tier generally) demand a **30-day minimum retention window** for safety and misuse review, and are **not available under ZDR unless Anthropic authorizes it** (§28.1). That leaves a ZDR-bound enterprise unable to touch the very models its hardest work needs.
+
+**Enterprise Frontier Safeguards** (beta, launched 2026-11-23) is the authorization mechanism that resolves the collision. For eligible organizations it unlocks the most capable models **under ZDR** by *relocating* the required retained copy rather than removing it: Anthropic writes **encrypted copies of prompts and responses to a storage bucket in your own cloud account**, not its own. The safeguard retention still exists — but it lives inside **your** control boundary, where you hold the keys, audit access, and set the lifecycle, instead of on Anthropic's infrastructure. It launched on **Claude Platform (the Claude API), Claude Platform on AWS, and Claude Models on Google Cloud (Anthropic-managed)**.
+
+**The bucket is now a dependency you must monitor.** If your bucket stops accepting the encrypted copies, the safeguard is broken and frontier access must be gated — so Anthropic runs a **daily check** on it and emits two beta webhook events, **`external_storage.failed`** and **`external_storage.recovered`**, when the bucket fails or passes that check. Wire them into your paging the same way you would a key-health signal — they are the direct parallel of the `external_key.failed` / `external_key.recovered` events for a customer-managed encryption key (§29.4). A silent bucket failure is a silent loss of model access.
+
+**Why this is the clean enterprise answer.** The naive alternatives are worse: dropping to a less-capable ZDR-eligible model sacrifices the capability the workload was chosen for, and running the frontier model *without* ZDR violates the compliance mandate outright. Frontier Safeguards keeps **both** — frontier capability **and** a no-Anthropic-retention posture — by making the customer the custodian of the one copy safety review requires. It is the §29.4 principle (keep sensitive data inside your perimeter) applied to the model's own retention, not just to runtime secrets.
+
 > **Beyond the foundations exam.** The exam stops at the agent's edge; production starts there. Choose the surface by parity, make every workload prove who it is, govern MCP through identity, and keep secrets out of the model's world entirely — and the same agent you built in Parts I–III becomes something an enterprise can actually run.
 
 # PART V: Claude Certified Architect — Professional (CCAR-P)
@@ -16459,6 +16469,21 @@ What transfers from this guide: the **Claude Application Map appendix** (§2a �
 - D) Move those customers' traffic to the Batch API and set `billing_policy` so each batch bills to the customer's org.
 
 **Why B:** Linked billing (launched 2026-11-17) is built for exactly this — reselling the Claude API to customers who should pay Anthropic directly. The customer links their **own** organization through an **Anthropic-hosted OAuth flow**, so there is **no API-key paste** (satisfying their hard constraint and keeping you out of credential custody, §29.2), and you select the payer per request with **`billing_policy`** plus the `user-profiles-billing-2026-10-01` beta header. Crucially, it redirects only the **invoice** — execution stays in **your** account, integration, and rate limits — which is precisely the requirement. The customer self-serves a **spend cap** and **unlink** from the Claude Console. (A) is pass-through key reselling: it makes you hold customer API keys — the exact credential-custody risk workload identity exists to eliminate — and the customer refused to share a key anyway. (C) self-hosted Managed Agents governs *data residency and execution location*, not who Anthropic invoices; it is a heavy, access-gated infra move that does not address billing. (D) linked billing explicitly **does not cover the Batch API** (batch always bills to you), and batch is the wrong surface for interactive conversational traffic regardless.
+
+---
+
+## Question 325 (Scenario: Multi-Agent Research System)
+
+**Situation:** You architect a multi-agent literature-and-data research system for a **life-sciences** company. The coordinator and its subagents must run on Anthropic's **most capable model** to handle the hardest synthesis steps, and the company has verified into Anthropic's life-sciences program so it may call the gated frontier model. But the company's compliance office enforces a hard **zero-data-retention (ZDR)** mandate on every AI vendor — and that frontier model requires a 30-day retention window and is not ZDR-eligible by default. You cannot drop to a weaker model, and you cannot waive ZDR.
+
+**Which approach lets the system use the frontier model while honoring the ZDR mandate?**
+
+- A) Call the frontier model normally and rely on Anthropic's standard 30-day retention, documenting it as a compensating control for the compliance office.
+- B) Enroll the organization in **Enterprise Frontier Safeguards**, so Anthropic writes encrypted copies of prompts and responses to a storage bucket in the company's **own cloud account** under ZDR, and page on the `external_storage.failed` webhook. **[CORRECT]**
+- C) Route the hardest steps to the frontier model through the Batch API, whose asynchronous processing is exempt from the retention requirement.
+- D) Downgrade the coordinator to a ZDR-eligible mid-tier model and keep only the subagents on the frontier model.
+
+**Why B:** The frontier tier's retention requirement and a ZDR mandate collide, and **Enterprise Frontier Safeguards** (beta, 2026-11-23) is the purpose-built reconciliation: it unlocks the most capable models **under ZDR** by *relocating* the required retained copy — Anthropic writes **encrypted copies of prompts and responses to a bucket in the customer's own cloud account**, so the safeguard retention exists but inside the company's control boundary, not Anthropic's. Because the bucket is now load-bearing, Anthropic runs a daily health check and emits `external_storage.failed` / `external_storage.recovered` — a silent bucket failure is a silent loss of model access, so it must page. (A) keeps Anthropic-side 30-day retention, which is exactly what the ZDR mandate forbids — standard retention is not a compensating control for a no-retention rule. (C) is fabricated: the Batch API carries no retention exemption, and it is the wrong surface for an interactive multi-agent loop. (D) sacrifices the capability the system was designed around on its most important component, and still runs the subagents on a non-ZDR frontier model, so it satisfies neither constraint.
 
 ---
 # Practical Exercises
