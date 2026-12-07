@@ -9523,6 +9523,8 @@ flowchart TD
 
 **第三種拓撲——自行託管整個服務。**上面兩個選項只移動了*沙箱*;*控制平面*(迴圈、agent 與 session 的儲存、session 歷史)仍住在 Anthropic。自 **2026-11-12** 起,你可以更進一步,**在你自己的基礎設施上執行整個 Claude Managed Agents 服務**——agent、session 與 session 歷史都存在你的環境裡,而伺服器把模型請求轉送到你選擇的供應商(預設為 Anthropic,或 Bedrock / Vertex / Foundry)。這是光譜上控制最大的一端:一次執行的任何部分——無論是編排、還是儲存的歷史——都不必碰到 Anthropic 營運的基礎設施,這正是嚴格的資料落地或 air-gap 規範常要求的。它也是維運最大的一端:你現在營運的是控制平面本身,而不只是一個沙箱 worker。存取受控——請聯絡你的 Anthropic 客戶團隊。**考試別把兩道「自架」槓桿搞混:**一個*自架沙箱*移動的是工具執行,而 Anthropic 仍跑迴圈並儲存 session;一個*自架服務*連迴圈與儲存也一併移動。來源:[平台發行說明 —— 2026 年 11 月 12 日](https://platform.claude.com/docs/en/release-notes/overview)。
 
+**第四種拓撲——由 AWS 在 Amazon Bedrock 上營運的 Managed Agents。**上面三個選項都是在跑 Anthropic 的 managed-agents 控制平面(託管的,或你自己的一份副本)。自 **2026-12-01** 起多了一個採購與維運變體:**Claude Managed Agents 在 Amazon Bedrock 上以 beta 發布**,由 **AWS 營運此服務並就你的用量計費,存取由 AWS IAM 控制**。迴圈、session、vault、memory store 與技能變成一個你*消費*的 Bedrock 原生產品,而不是你*自行架設*的基礎設施。這是「選 Bedrock 做推理」在 Managed Agents 上的對應:你用 Anthropic 最新功能優先的速度,換來 AWS 原生 IAM、整合的 AWS 計費,以及 FedRAMP/IL 的法遵邊界。**由此而生的考試陷阱:**整個 2026 年後期,「Managed Agents」都是「僅限第一方或 Claude Platform on AWS」的簡稱,而第 29 章的對照表寫著 *Bedrock 沒有 Managed Agents* —— 這句話如今已過時。Managed Agents 是 **Bedrock 上一個獨立、由 AWS 營運的 beta**,即使裸 Bedrock *推理*介面仍缺少 Batches、Files API、程式執行與 web fetch。所以「我們需要一支 Managed Agents 艦隊」不再排除 Bedrock —— 但它會把你導向那個由 AWS 營運的服務,而非第一方控制平面,連帶承受隨之而來的治理與功能落後後果。來源:[平台發行說明 —— 2026 年 12 月 1 日](https://platform.claude.com/docs/en/release-notes/overview)。
+
 > **一句話講取捨:**完全託管把維運最小化;自架把*工具副作用發生在哪裡*的控制最大化。只在有真實約束(落地、可達性、授權、稽核)逼你時才選自架——別當預設。
 
 ## 24.5 在生產環境營運代理:Vaults、Memory、Schedules、可觀測性
@@ -10919,7 +10921,7 @@ flowchart TD
     F -->|Azure 陣營| I[Microsoft Foundry<br/>多數功能 beta]
 ```
 
-承重的事實是:**第一方 API 與 Claude Platform on AWS 是完整介面;Bedrock 與 Vertex 是模型推理+工具使用。** Bedrock/Vertex 上沒有 Batches、沒有 Files API、沒有程式執行、沒有 web fetch、沒有 Managed Agents —— 你得自帶迴圈,並在一個裸模型周圍自建基礎設施。當 FedRAMP High 或雲端承諾有此要求時,這是划算的交換,但必須在*設計架構之前*做,而不是之後。
+承重的事實是:**第一方 API 與 Claude Platform on AWS 是完整介面;Bedrock 與 Vertex 是模型推理+工具使用。** Bedrock/Vertex 上兩者都沒有 Batches、沒有 Files API、沒有程式執行、沒有 web fetch —— 你得自帶迴圈,並在一個裸模型周圍自建基礎設施。(**一個 2026-12 的例外:**Claude Managed Agents 如今以*獨立、由 AWS 營運的 beta* 在 Amazon Bedrock 上提供 —— 見 §24.4 —— 所以一支 Managed Agents 艦隊不再是排除 Bedrock 的理由;Vertex 仍然沒有 Managed Agents。)當 FedRAMP High 或雲端承諾有此要求時,這是划算的交換,但必須在*設計架構之前*做,而不是之後。
 
 **經典的失敗**是先按第一方功能設計 —— 一條以 Batches 為基礎的夜間管線、Files API 的文件重用、一支 Managed Agents 艦隊 —— 然後在「Bedrock 遷移」期間才發現那些介面在那裡都不存在。這時的移植等於重新設計架構。先查[可用性表格](https://platform.claude.com/docs),並把「用哪個平台」當作一個有指定負責人的需求決策,就像選資料庫一樣。
 
@@ -16496,6 +16498,20 @@ Associate 考試認證的是另一種工作:勝任且負責任地使用 Claude *
 **為何選 B:** 這三個需求都指向同一個 2026 年的能力。**單一受治理來源、與工具一起版本化:** MCP server 如今可以**直接暴露技能**(beta,Claude Code 2.1.332),列為 `server:skill` —— 於是操作手冊沿著與它所編排的部署工具*同一條*連線往下送、在 server 端版本化,從根上消除手動複製的漂移。**只在被叫用時載入:** 技能是用到時才拉進來,不像 `CLAUDE.md` 會對每個回合課稅。**確定性的 shell 閘門:** `PreSkillShellCommand` hook 會在技能載入時觸發,能在其內嵌 shell 指令執行前拒絕它們 —— 是程式碼強制的護欄,而非提示。(A)把一份笨重、偶爾才用的操作手冊放進 `CLAUDE.md`,在每個回合浪費上下文,而且仍然沒有 shell 閘門。(C)外掛雖受治理且有版本,但它把操作手冊與擁有那些工具的 MCP server 解耦,還倚賴工程師重新安裝 —— 比從同一個 server 供應技能來得弱,也一樣沒有內嵌 shell 閘門。(D)是事後偵測漂移,而非移除造成漂移的重複,對未經審查的 shell 也毫無作為。
 
 ---
+## 問題 327(情境:代理式 AI 工具)
+
+**情境:** 一間銀行的平台團隊,必須為一項內部自動化計畫部署**一支長時間執行的 managed agents 艦隊** —— 迴圈、session、vault、memory store、排程執行。採購與資安訂下三條不可退讓的條件:服務必須**透過公司既有的 AWS 帳號營運與計費**、**存取必須由 AWS IAM 治理**(不要再多管一套身分平面),而且工作負載必須落在銀行的 **Bedrock / FedRAMP 法遵邊界**內。一位架構師依據一份 2026 年稍早寫成的指南反對:「Managed Agents 就是第一方或 Claude Platform on AWS —— Bedrock 跑不了,所以我們只能在裸 Bedrock 推理上手刻迴圈。」
+
+**哪一條部署路徑能以最少的自建基礎設施同時滿足這三條約束?**
+
+- A) 把艦隊跑在**第一方 Claude Managed Agents** 控制平面上,事後再把 Anthropic 的帳單對帳進 AWS 成本報表。
+- B) 接受 Bedrock 沒有 Managed Agents,在裸的帶 `anthropic.` 前綴的 Bedrock 推理周圍**自建代理迴圈、session 儲存與機密注入**。
+- C) 部署 **Claude Managed Agents on Amazon Bedrock**(beta,2026-12-01 發布),由 **AWS 營運此服務並透過你的 AWS 帳號計費,存取由 AWS IAM 控制** —— 迴圈、vault、memory store 與排程都是你所消費的 Bedrock 原生產品。 **[CORRECT]**
+- D) 在你自己的 EC2 艦隊上架起**自架 Claude Managed Agents 服務**,設定成把模型請求轉送到 Bedrock。
+
+**為何選 C:** 這三條約束 —— 由 AWS 營運、由 AWS 計費、由 AWS IAM 控存取 —— 正好描述了 **2026-12-01 Bedrock beta** 所交付的東西:把 Anthropic 的 managed-agents 程式設計模型(迴圈、只在 egress 注入機密的 vault、memory store、排程部署)當成一個 **AWS 營運與計費、由 AWS IAM 把關**、且落在 FedRAMP 邊界內的 **Bedrock 原生服務**提供。(A)保留了成熟的第一方控制平面,卻沒過硬性要求:計費流向 Anthropic、身分活在第二個平面,而非 AWS IAM ——「事後對帳」不等於 AWS 原生採購。(B)建立在一個**過時的前提**上:架構師的反對在 2026 年後期之前是對的,但 Managed Agents 如今是 Bedrock 上一個獨立、由 AWS 營運的 beta,因此重做一套客製迴圈等於白白丟掉託管模型。(D)是維運最大化的過頭之舉 —— 自架*控制平面*是用在嚴格資料落地或 air-gap 規範、要求任何部分都不得碰到 Anthropic 營運基礎設施的場合;這裡的要求只是「由 AWS 營運與計費」,而 Bedrock 產品不必你自己跑服務就已滿足。
+
+---
 # 實作練習
 
 十三個動手實驗,按證照分成四條軌道。閱讀只能建立辨識力;唯有動手建造,才能長出考試真正測的判斷力。每個實驗都標明**時間預算**、鍛鍊的**領域**、具體的**建造步驟**,以及讓它成為「實驗」而非「建議」的關鍵——**「完成標準(Done when)」**:每一條都成立之前,不要往下走。照順序做你目標證照的軌道;軌道 A 是其他一切的地基。所有實驗只需一把普通的 API key 或一套 Claude Code,不需要任何特殊基礎設施。每個實驗的參考解答就在下一章——先動手,再對照。
@@ -17484,7 +17500,7 @@ Anthropic 的代理式編碼工具——可在終端機、IDE 與雲端執行；
 |---|---|---|
 | **[Claude Platform on AWS](https://docs.aws.amazon.com/claude-platform/latest/userguide/welcome.html)** | 裸 ID（`claude-opus-4-8`） | 由 Anthropic 營運；**與第一方同日對等**，AWS IAM ＋ Marketplace 計費，SigV4。 |
 | **[Claude Models on Google Cloud（Anthropic 託管）](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed)** | 裸 ID（`claude-opus-5-5`） | 由 Anthropic 營運、透過*你自己的* GCP 專案存取（2026-10-22 發布）；**第一方對等**,以 Google Cloud IAM 控管存取、GCP Marketplace 計費 —— Claude Platform on AWS 的 GCP 對應版本。有別於下方 Google 託管的 Vertex。 |
-| **[Amazon Bedrock](https://aws.amazon.com/bedrock/anthropic/)** | 帶 `anthropic.` 前綴 | 由 AWS 營運；功能為子集；FedRAMP High / DoD IL4-5。無批次、網頁擷取、程式執行、Managed Agents、Files API。 |
+| **[Amazon Bedrock](https://aws.amazon.com/bedrock/anthropic/)** | 帶 `anthropic.` 前綴 | 由 AWS 營運；功能為子集；FedRAMP High / DoD IL4-5。無批次、網頁擷取、程式執行、Files API。**Claude Managed Agents 以獨立的 AWS 營運 beta 提供(2026-12-01)。** |
 | **[Google Vertex AI（Google 託管）](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude)** | 裸 ID（快照用 `@` 版本） | GCP IAM/計費,**由 Google 營運**。網頁搜尋僅基本版；無網頁擷取/程式執行/批次/Files/Managed Agents。GCP 上要完整介面請用上方的 *Anthropic 託管*。 |
 | **[Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-claude)** | 裸 ID | 多數功能為 **beta**；可作為 Foundry Agent Service 的推理核心並支援 MCP。 |
 

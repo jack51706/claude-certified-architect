@@ -852,5 +852,12 @@
     "tag": "Claude Code",
     "def_en": "Claude Code capability (beta, 2.1.332, 2026-11-25): an MCP server can expose Agent Skills directly, not just tools/resources/prompts. Claude Code lists them in the / menu namespaced as server:skill, alongside project (.claude/skills/) and personal skills. This lets one governed server endpoint distribute both the approved tools and the procedural workflow that drives them, versioned together server-side, instead of engineers hand-copying SKILL.md folders. Paired with the new PreSkillShellCommand hook, which fires as a skill loads and can refuse the skill's inline shell commands before they run — a deterministic gate for skills sourced from a remote server.",
     "def_zh": "Claude Code 能力(beta,2.1.332,2026-11-25):MCP server 可以直接暴露 Agent Skills,而不只是工具／資源／提示。Claude Code 會把它們列在 / 選單裡,命名空間為 server:skill,與專案技能(.claude/skills/)和個人技能並列。這讓單一受治理的 server 端點同時散佈核准的工具與驅動它們的程序性工作流程,並在 server 端一起版本化,而不必工程師手動複製 SKILL.md 資料夾。搭配新的 PreSkillShellCommand hook:它在技能載入時觸發,能在執行前拒絕該技能的內嵌 shell 指令 —— 是對遠端來源技能的確定性閘門。"
+  },
+  {
+    "term": "Claude Managed Agents on Amazon Bedrock",
+    "zh": "Amazon Bedrock 上的 Claude Managed Agents",
+    "tag": "Platform",
+    "def_en": "Managed Agents deployment topology launched in beta on 2026-12-01: Anthropic's managed-agents programming model (agent loop, vaults with egress-only secret injection, memory stores, scheduled deployments) offered as a Bedrock-native service that AWS operates and bills, with access governed by AWS IAM, inside the Bedrock FedRAMP/IL compliance boundary. It supersedes the earlier 'no Managed Agents on Bedrock' parity rule: a Managed-Agents fleet no longer forces the first-party API or Claude Platform on AWS. Distinct from the self-hosted Managed Agents service (you run the control plane; for residency/air-gap) and from bare Bedrock inference (which still omits Batches, Files API, code execution, and web fetch). Vertex AI still has no Managed Agents.",
+    "def_zh": "2026-12-01 以 beta 發布的 Managed Agents 部署拓撲:把 Anthropic 的 managed-agents 程式設計模型(代理迴圈、只在 egress 注入機密的 vault、memory store、排程部署)當成一個由 AWS 營運與計費、存取由 AWS IAM 治理、且落在 Bedrock FedRAMP/IL 法遵邊界內的 Bedrock 原生服務提供。它取代了先前「Bedrock 沒有 Managed Agents」的對等規則:一支 Managed Agents 艦隊不再強迫你用第一方 API 或 Claude Platform on AWS。與自架 Managed Agents 服務(由你跑控制平面;用於落地／air-gap)及裸 Bedrock 推理(仍缺 Batches、Files API、程式執行與 web fetch)不同。Vertex AI 仍然沒有 Managed Agents。"
   }
 ]
