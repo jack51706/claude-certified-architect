@@ -11132,6 +11132,20 @@ Ordinary **zero-data-retention (ZDR)** means Anthropic stores *nothing* once a r
 
 **Why this is the clean enterprise answer.** The naive alternatives are worse: dropping to a less-capable ZDR-eligible model sacrifices the capability the workload was chosen for, and running the frontier model *without* ZDR violates the compliance mandate outright. Frontier Safeguards keeps **both** — frontier capability **and** a no-Anthropic-retention posture — by making the customer the custodian of the one copy safety review requires. It is the §29.4 principle (keep sensitive data inside your perimeter) applied to the model's own retention, not just to runtime secrets.
 
+## 29.13 Infrastructure as Code: the Terraform Provider
+
+Every control in this chapter — a WIF issuer and its federation rules, a workspace, a service account, a vault, a managed agent and its environment — has so far been something you create *by hand* in the Console or over the Admin API. At fleet scale that is the same anti-pattern as a hand-minted API key: config drifts, no one can diff *what changed*, and standing up a second region or a disaster-recovery org is a day of clicking. The **Terraform provider for the Claude Platform** (beta, launched 2026-12-03) closes that gap — it manages Claude Platform resources **as code**, installed from the Terraform Registry at source address `anthropics/anthropic`.
+
+**What it manages — two planes:**
+- **Organization resources** — **workspaces, service accounts, Workload Identity Federation issuers, and federation rules** (§29.2's whole identity story, now declarative).
+- **Claude Managed Agents resources** — **agents, environments, vaults, and skills** (Chapter 24's fleet, now version-controlled).
+
+It spans the deployment surfaces too: on **Claude Models on Google Cloud (Anthropic managed)** and **Claude Platform on AWS** you can manage many of these resources; on **Claude Managed Agents for Amazon Bedrock** (§24.4) it manages agents, memory stores, and memories.
+
+**Why it matters architecturally.** IaC turns enterprise governance into a reviewable, repeatable artifact. A WIF issuer and its federation rules live in a `.tf` file that goes through code review, so "who may mint tokens as this service account" is a pull request, not an unlogged Console click. A whole Managed-Agents fleet — agents, their environments, the vaults that inject their secrets — can be stood up identically in staging and prod, or rebuilt in a second region for DR, from one plan. It is the natural companion to workload identity (§29.2): WIF removes the standing *secret*, Terraform removes the standing *hand-configuration*.
+
+> **Pitfall:** putting secrets in Terraform state. The provider manages the *shape* of vaults and service accounts, but a vault's actual credential values are sensitive — keep secret material in the vault's egress-injection model (§29.4) and the state file in an encrypted, access-controlled backend, never a plaintext value in a committed `.tf`.
+
 > **Beyond the foundations exam.** The exam stops at the agent's edge; production starts there. Choose the surface by parity, make every workload prove who it is, govern MCP through identity, and keep secrets out of the model's world entirely — and the same agent you built in Parts I–III becomes something an enterprise can actually run.
 
 # PART V: Claude Certified Architect — Professional (CCAR-P)
@@ -16517,6 +16531,20 @@ What transfers from this guide: the **Claude Application Map appendix** (§2a �
 - D) Stand up the **self-hosted Claude Managed Agents service** on your own EC2 fleet, configured to forward model requests to Bedrock.
 
 **Why C:** The three constraints — AWS-operated, AWS-billed, AWS IAM access — describe exactly what the **2026-12-01 Bedrock beta** delivers: Anthropic's managed-agents programming model (loop, vaults with egress-only secret injection, memory stores, scheduled deployments) offered as a **Bedrock-native service that AWS runs and bills, gated by AWS IAM**, inside the FedRAMP boundary. (A) keeps the mature first-party control plane but fails the hard requirements: billing flows to Anthropic and identity lives in a second plane, not AWS IAM — "reconcile later" is not the same as native AWS procurement. (B) rests on a **stale premise**: the architect's objection was true until late 2026, but Managed Agents is now a separate AWS-operated beta on Bedrock, so re-architecting a bespoke loop throws away the managed model for nothing. (D) is maximal-ops overkill — self-hosting the *control plane* is the lever for strict data-residency or air-gap mandates where nothing may touch Anthropic-operated infrastructure; here the requirement is merely "operated and billed by AWS," which the Bedrock offering already satisfies without you running the service.
+
+---
+## Question 328 (Scenario: Developer Productivity Tools)
+
+**Situation:** A platform team runs a growing footprint on the Claude Platform: several **workspaces**, a dozen **service accounts**, **Workload Identity Federation** issuers and federation rules for their CI, and a set of **managed agents** with their **environments and vaults**. Everything was created by hand in the Console. Now they must stand up an identical **disaster-recovery organization in a second region**, route every change to "who may mint tokens as which service account" through **code review**, and end the config drift that already bit them once. They want one mechanism that makes all of this reviewable and repeatable.
+
+**What should the team adopt?**
+
+- A) Write a shell script that calls the Admin API to recreate each resource, and run it by hand when standing up the DR org.
+- B) Adopt the **Terraform provider for the Claude Platform** (`anthropics/anthropic`, beta 2026-12-03) and define workspaces, service accounts, WIF issuers, federation rules, agents, environments, and vaults as code. **[CORRECT]**
+- C) Export the Console configuration to a wiki page and have an engineer re-click it in the DR region during the next game day.
+- D) Store long-lived API keys for each workspace in a shared secrets manager so the DR org can reuse them.
+
+**Why B:** The three requirements — a byte-identical second-region org, pull-request review over identity grants, and an end to drift — are exactly what **Infrastructure as Code** provides, and the **Terraform provider** (launched 2026-12-03, source address `anthropics/anthropic`) manages precisely these resources: organization resources (workspaces, service accounts, WIF issuers, federation rules) and Managed Agents resources (agents, environments, vaults, skills). One `terraform apply` rebuilds the whole fleet in a new region, and every change to a federation rule becomes a reviewable diff. (A) a hand-run script is imperative, not declarative — no plan/diff, no drift detection, and re-running it is as error-prone as the clicking it replaces. (C) a wiki plus manual re-click *is* the drift-prone status quo, now with extra latency; it is neither reviewable nor repeatable. (D) reintroduces the exact anti-pattern §29.2 exists to kill — long-lived shared keys — and addresses none of the review or repeatability needs; it is a security regression dressed up as DR prep.
 
 ---
 # Practical Exercises

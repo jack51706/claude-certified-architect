@@ -11132,6 +11132,20 @@ flowchart TD
 
 **為何這是乾淨的企業解。** 天真的替代方案都更糟:降到能力較弱但符合 ZDR 的模型,犧牲了當初選用該工作負載的能力;而在*沒有* ZDR 的情況下跑前沿模型,則直接違反法遵規定。前沿防護措施同時保住**兩者** —— 前沿能力**與**「Anthropic 不保留」的姿態 —— 做法是讓客戶成為安全審查所需那一份副本的保管者。這是把 §29.4 的原則(讓敏感資料留在你的邊界內)套用到模型自身的保留上,而不只是執行期的密鑰。
 
+## 29.13 基礎設施即程式碼:Terraform provider
+
+本章的每一道控制 —— 一個 WIF issuer 與它的 federation rules、一個 workspace、一個 service account、一個 vault、一個 managed agent 與它的 environment —— 到目前為止都被描述成你在主控台或透過 Admin API *手動*建立的東西。在機群規模下,這與手動鑄造 API key 是同一種反模式:設定會漂移、沒人能 diff *變了什麼*,而要在第二個區域或做一個災難復原組織則是一整天的點擊。**Claude Platform 的 Terraform provider**(beta,2026-12-03 發布)填補了這道缺口 —— 它把 Claude Platform 資源當成**程式碼**來管理,從 Terraform Registry 以來源位址 `anthropics/anthropic` 安裝。
+
+**它管理什麼 —— 兩個平面:**
+- **組織資源** —— **workspaces、service accounts、Workload Identity Federation issuers 與 federation rules**(§29.2 的整套身分故事,如今是宣告式的)。
+- **Claude Managed Agents 資源** —— **agents、environments、vaults 與 skills**(第 24 章的機群,如今納入版本控制)。
+
+它也橫跨部署平台:在 **Claude Models on Google Cloud(Anthropic managed)** 與 **Claude Platform on AWS** 上,你可以管理許多這類資源;在 **Claude Managed Agents for Amazon Bedrock**(§24.4)上,它管理 agents、memory stores 與 memories。
+
+**為何這在架構上重要。** IaC 把企業治理變成可審查、可重複的產物。一個 WIF issuer 與它的 federation rules 活在一個會走程式碼審查的 `.tf` 檔裡,於是「誰可以用這個 service account 鑄造 token」成了一個 pull request,而不是沒人記錄的主控台點擊。一整支 Managed Agents 機群 —— agents、它們的 environments、注入其機密的 vaults —— 可以在 staging 與 prod 上一模一樣地架起,或為了 DR 在第二個區域從同一份 plan 重建。它是工作負載身分(§29.2)的天然搭檔:WIF 移除常駐的*機密*,Terraform 移除常駐的*手動設定*。
+
+> **陷阱:** 把機密放進 Terraform state。provider 管理的是 vault 與 service account 的*形狀*,但一個 vault 實際的憑證值是敏感的 —— 請把機密材料留在 vault 的 egress 注入模型(§29.4)裡、把 state 檔放在加密且受存取控制的後端,絕不要在提交的 `.tf` 裡放明文值。
+
 > **超出基礎認證考試範圍。** 考試止於代理的邊緣;生產從那裡開始。按對等性選平台、讓每個工作負載證明自己是誰、透過身分治理 MCP、讓密鑰徹底離開模型的世界 —— 你在第一到第三部分建好的那個代理,就成了企業真正跑得動的東西。
 
 # 第五部分:Claude Certified Architect — Professional(CCAR-P)
@@ -16510,6 +16524,20 @@ Associate 考試認證的是另一種工作:勝任且負責任地使用 Claude *
 - D) 在你自己的 EC2 艦隊上架起**自架 Claude Managed Agents 服務**,設定成把模型請求轉送到 Bedrock。
 
 **為何選 C:** 這三條約束 —— 由 AWS 營運、由 AWS 計費、由 AWS IAM 控存取 —— 正好描述了 **2026-12-01 Bedrock beta** 所交付的東西:把 Anthropic 的 managed-agents 程式設計模型(迴圈、只在 egress 注入機密的 vault、memory store、排程部署)當成一個 **AWS 營運與計費、由 AWS IAM 把關**、且落在 FedRAMP 邊界內的 **Bedrock 原生服務**提供。(A)保留了成熟的第一方控制平面,卻沒過硬性要求:計費流向 Anthropic、身分活在第二個平面,而非 AWS IAM ——「事後對帳」不等於 AWS 原生採購。(B)建立在一個**過時的前提**上:架構師的反對在 2026 年後期之前是對的,但 Managed Agents 如今是 Bedrock 上一個獨立、由 AWS 營運的 beta,因此重做一套客製迴圈等於白白丟掉託管模型。(D)是維運最大化的過頭之舉 —— 自架*控制平面*是用在嚴格資料落地或 air-gap 規範、要求任何部分都不得碰到 Anthropic 營運基礎設施的場合;這裡的要求只是「由 AWS 營運與計費」,而 Bedrock 產品不必你自己跑服務就已滿足。
+
+---
+## 問題 328(情境:開發者生產力工具)
+
+**情境:** 一個平台團隊在 Claude Platform 上的規模日益成長:數個 **workspace**、十幾個 **service account**、給 CI 用的 **Workload Identity Federation** issuer 與 federation rules,以及一組帶著各自 **environment 與 vault** 的 **managed agents**。這一切都是在主控台裡手動建立的。現在他們必須在**第二個區域架起一個一模一樣的災難復原組織**、把每一項「誰可以用哪個 service account 鑄造 token」的變更都導進**程式碼審查**,並終結那個已經咬過他們一次的設定漂移。他們想要一個機制,讓這一切都可審查、可重複。
+
+**這個團隊該採用什麼?**
+
+- A) 寫一支呼叫 Admin API 的 shell 腳本來重建每項資源,並在架設 DR 組織時手動執行它。
+- B) 採用 **Claude Platform 的 Terraform provider**(`anthropics/anthropic`,beta,2026-12-03),把 workspaces、service accounts、WIF issuers、federation rules、agents、environments 與 vaults 定義成程式碼。 **[CORRECT]**
+- C) 把主控台設定匯出成一個 wiki 頁面,下次 game day 時請一位工程師在 DR 區域重新點一遍。
+- D) 把每個 workspace 的長期 API key 存進一個共用的密鑰管理器,讓 DR 組織能重複使用它們。
+
+**為何選 B:** 這三項需求 —— 位元組級一致的第二區域組織、對身分授予的 pull-request 審查,以及終結漂移 —— 正是**基礎設施即程式碼**所提供的,而 **Terraform provider**(2026-12-03 發布,來源位址 `anthropics/anthropic`)管理的正是這些資源:組織資源(workspaces、service accounts、WIF issuers、federation rules)與 Managed Agents 資源(agents、environments、vaults、skills)。一次 `terraform apply` 就能在新區域重建整支機群,而每一次對 federation rule 的變更都成為可審查的 diff。(A)手動執行的腳本是命令式而非宣告式 —— 沒有 plan/diff、沒有漂移偵測,重新執行它跟它所取代的點擊一樣容易出錯。(C)wiki 加手動重點一遍*就是*那個會漂移的現狀,還多了延遲;它既不可審查也不可重複。(D)重新引入了 §29.2 存在就是為了消滅的反模式 —— 長期共用 key —— 且完全沒處理可審查/可重複的需求;它是披著 DR 準備外衣的安全倒退。
 
 ---
 # 實作練習
