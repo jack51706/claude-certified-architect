@@ -9808,6 +9808,7 @@ sequenceDiagram
 - **伺服器負責驗證;它從不轉發。** 一個常見錯誤是 MCP 伺服器拿了用戶端的 token,直接轉手丟給下游 API。把傳入 token 當作*呼叫者的身分驗證*,然後用伺服器自己的憑證(或適當降權的 token)去做下游呼叫。
 - **在 Managed Agents 裡,你不必自己手寫這套。** 依第 24 章,MCP 驗證透過 **vaults** 提供:Anthropic 以 **URL** 把儲存的憑證比對到伺服器,並**自動更新 OAuth**。你*不*把密鑰放進 agent 的 `mcp_servers` 區塊。在 Claude Code 中對應的是 `/mcp`(工作階段內授權)或 `claude mcp login`。
 - **企業託管授權(Enterprise-Managed Authorization, EMA)** —— 一項**穩定版** MCP 擴充(2026 年 6 月 18 日),透過組織的身分提供者(SSO)集中治理 MCP 存取:管理員為組織啟用某伺服器後,使用者即依既有的群組/角色自動取得存取權 —— 不需逐人 OAuth 同意畫面,且撤銷即時又集中(將使用者移出 IdP 群組 → 各處存取權立即消失)。首發身分提供者為 Okta;支援的伺服器包含 Asana、Atlassian、Canva、Figma、Linear 與 Supabase。來源:[Enterprise-Managed Authorization](https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization)。
+- **工作負載授權授予(Workload authorization grants)—— 由 *agent* 自己驗證,而非使用者(beta,2026-12-08)。** EMA 治理哪些*人*能存取某伺服器;但一支無人看管的 agent 機群並沒有互動式使用者可跑 OAuth 同意畫面。工作負載授權授予補上這個缺口:平台為每個 agent 鑄造一組 **OAuth 存取 token**,讓每個 agent **以自己的身分**呼叫**受 OAuth 保護的 MCP 伺服器** —— 是一等公民的工作負載身分,而非借來的人類工作階段或共用的靜態機密。它是 Workload Identity Federation(§29.2)面向 MCP 的手足:WIF 給工作負載一個短命身分去存取 *Claude API*;工作負載授權授予則給 *agent* 一個短命、受限範圍的 token 去存取*下游受 OAuth 保護的 MCP 伺服器*。此授予在 Claude API 與自架 Managed Agents 上為 beta(需申請開通)。其架構效益是逐 agent 的歸因與撤銷 —— 你能檢視並切斷*單一* agent 對某伺服器的存取,而不動到其餘 —— 並維持上述規則不變:agent 出示的是*為它*鑄造的 token,因此無需把使用者憑證向下游轉發。
 
 ## 25.4 Sampling —— 伺服器請用戶端思考
 
@@ -16560,6 +16561,20 @@ Associate 考試認證的是另一種工作:勝任且負責任地使用 Claude *
 - D) 把這個回合以 **batch 請求**送出,因為它就是為長時間工具呼叫而設計的。
 
 **為何選 B:** 非同步工具(2026-12-09 在 Messages API 正式發布,Opus 4.8 以上)正是為這種形狀而生 —— 一個長時間執行的*用戶端*工具,其等待否則會凍結回合。你以 `status: "running"` 確認該呼叫,Claude 繼續進行(呼叫其他查詢、更新使用者),你的應用程式稍後交付延後的結果,並以 `tool_use_id` 收斂;API 會追蹤這個開啟的呼叫,但**從不替你執行背景工作** —— 執行、追蹤與交付都仍是你的。(A)回傳假資料再覆寫會汙染模型對工具結果的認知,也不是非同步工具的運作方式 —— 這套協定之所以有明確的 `running` 狀態,正是為了讓你*不必*對結果說謊。(C)伺服器端工具在 Anthropic 的基礎設施上執行,無法存取內部匯出系統,因此根本做不了這件事;伺服器端工具同樣是在回合*之內*執行,而非圍繞一項數分鐘的外部工作。(D)batch 請求是為高吞吐的離線處理而設,且**明確不支援非同步工具** —— 這正是要記住的排除項。
+
+---
+## 問題 330(情境:多代理研究系統)
+
+**情境:** 一個研究平台運行一支**無人看管的 agent 機群**,每個 agent 都必須呼叫一個共用、**受 OAuth 保護的 MCP 伺服器**(內部知識 API)。流程中沒有人可以點 OAuth 同意畫面,而安全團隊禁止把單一共用靜態機密烘焙進每個 agent —— 他們想要能檢視、歸因並撤銷*單一 agent* 對該伺服器的存取,而不干擾其餘。EMA 已治理哪些*員工*可存取該伺服器,但這裡的呼叫者不是員工,而是 agent。
+
+**哪種做法能滿足需求?**
+
+- A) 給每個 agent 同一個長期的 MCP 伺服器 API token,並靠網路 ACL 限制波及範圍。
+- B) 讓每個 agent 重放一段**借來的使用者 OAuth 工作階段**,冒充啟動機群的那位員工。
+- C) 使用**工作負載授權授予(workload authorization grants)**:由平台為每個 agent 鑄造一組 **OAuth 存取 token**,讓每個 agent **以自己的身分**向受 OAuth 保護的 MCP 伺服器驗證,具備逐 agent 的歸因與撤銷。 **[CORRECT]**
+- D) 針對 agent 流量關閉 MCP 伺服器的 OAuth,改以白名單放行 agent 的來源 IP。
+
+**為何選 C:** 工作負載授權授予(2026-12-08 在 Claude API 與自架 Managed Agents 上為 beta)給 *agent* 一個短命、受限範圍的 OAuth token 去存取下游受 OAuth 保護的 MCP 伺服器,**以一等公民的工作負載身分** —— 它是 Workload Identity Federation(§29.2)面向 MCP 的手足,後者對存取 Claude API 做的是同一件事。因為每個 agent 出示的是*為它*鑄造的 token,你就得到安全團隊要求的逐 agent 歸因與獨立撤銷,且 §25.3 的規則成立:沒有任何東西把使用者憑證向下游轉發。(A)共用靜態機密正是需求明確禁止的反模式 —— 沒有逐 agent 歸因,撤銷也是全有或全無。(B)重放借來的人類工作階段正是 §25.3 警告的 confused-deputy / token 直通陷阱,何況無人看管的 agent 根本沒有人類工作階段可借。(D)IP 白名單完全捨棄了驗證 —— 它什麼都不授予、不認得任何身分,也無法歸因或撤銷單一 agent。
 
 ---
 # 實作練習
