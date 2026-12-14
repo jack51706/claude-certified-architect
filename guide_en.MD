@@ -8180,6 +8180,14 @@ flowchart TD
 
 > **Two failure modes to memorise.** (a) Putting *anything* — even a text block — after the `tool_result` blocks in the follow-up tells the API the turn is over, leaving the deferred server tool unresolved → 400. (b) Dropping the server tool from the `tools` array on a continuation → 400 (`but no web_fetch tool was provided`). Both are "I changed the shape of the conversation mid-turn" bugs.
 
+### Async Tools — Don't Block the Turn on a Slow Tool (GA 2026-12-09)
+
+`pause_turn` and the mixed-turn dance above both make Claude **wait**: the turn stalls until the tool resolves. **Async tools** — generally available in the Messages API since **2026-12-09** (Claude Opus 4.8 and newer), and in **public beta** in Managed Agents — remove that wait for *long-running client tools*. Instead of holding the turn open until your handler finishes, you answer the `tool_use` right away with a `tool_result` marked **`status: "running"`**, and deliver the real result on a later turn. In between, Claude keeps working — it can call other tools, narrate progress, or answer a new user message — then reconciles the deferred result when it arrives, paired by `tool_use_id`.
+
+The division of labour is the part an architect must internalise: **the API never runs the background job.** Async tools are a *protocol for deferring the result*, not a job queue — your application still owns execution, tracking, timeouts, and eventual delivery, the same client-tool ownership boundary as §20.1, just stretched across turns. Declare the dedicated wait/poll tool in `tools`, and gate the feature on **`capabilities.async_tools.supported`** from the Models API rather than hard-coding model names; in Managed Agents, opt in per session with **`async_tools: {"type": "enabled"}`** and read the async-tools guide first, because your tool-answering loop changes shape.
+
+Three limits belong on the exam-day checklist: async tools are **not available in batch requests**; availability differs by provider — on Amazon Bedrock, Claude on Google Cloud, and Microsoft Foundry they are **Messages-API-only** (no Managed-Agents path); and some organizations and platforms are excluded entirely. The pattern earns its keep when a tool genuinely outlasts a normal turn — a multi-minute export, a human-in-the-loop approval, a slow external job — where blocking on `pause_turn` would idle the model and burn the user's patience. For a sub-second lookup the plain client-tool round trip is still simpler; reach for async only when *the wait itself* is the problem.
+
 ## 20.5 Cost & Security Trade-offs
 
 Server tools move work off your infrastructure, but they introduce **usage meters** and a **data-retention surface** that client tools don't have.
@@ -16545,6 +16553,20 @@ What transfers from this guide: the **Claude Application Map appendix** (§2a �
 - D) Store long-lived API keys for each workspace in a shared secrets manager so the DR org can reuse them.
 
 **Why B:** The three requirements — a byte-identical second-region org, pull-request review over identity grants, and an end to drift — are exactly what **Infrastructure as Code** provides, and the **Terraform provider** (launched 2026-12-03, source address `anthropics/anthropic`) manages precisely these resources: organization resources (workspaces, service accounts, WIF issuers, federation rules) and Managed Agents resources (agents, environments, vaults, skills). One `terraform apply` rebuilds the whole fleet in a new region, and every change to a federation rule becomes a reviewable diff. (A) a hand-run script is imperative, not declarative — no plan/diff, no drift detection, and re-running it is as error-prone as the clicking it replaces. (C) a wiki plus manual re-click *is* the drift-prone status quo, now with extra latency; it is neither reviewable nor repeatable. (D) reintroduces the exact anti-pattern §29.2 exists to kill — long-lived shared keys — and addresses none of the review or repeatability needs; it is a security regression dressed up as DR prep.
+
+---
+## Question 329 (Scenario: Agentic AI Tools)
+
+**Situation:** An agent built on the Messages API (Claude Opus 4.8) must call a custom `export_ledger` tool that kicks off a **multi-minute** data export on an internal system. Today the team models it as an ordinary client tool: Claude emits the `tool_use`, the handler **blocks** until the export finishes, and only then returns the `tool_result`. During those minutes the turn is frozen — Claude can't acknowledge the user, can't start the two *other* independent lookups the task also needs, and a `pause_turn`-style retry loop just idles the model. The architect wants Claude to stay productive while the slow job runs, without standing up a separate job-queue service that re-drives the conversation.
+
+**What is the correct mechanism?**
+
+- A) Return the `tool_result` immediately with placeholder data, then silently overwrite it on a later turn once the real export lands.
+- B) Use **async tools**: answer the `tool_use` right away with a `tool_result` marked **`status: "running"`**, let Claude keep working (other tools, user updates), and deliver the real result on a later turn, paired by `tool_use_id`. **[CORRECT]**
+- C) Switch the export to a **server tool** so Anthropic runs it inside the turn and the latency disappears.
+- D) Submit the turn as a **batch request**, which is designed for long-running tool calls.
+
+**Why B:** Async tools (GA on the Messages API 2026-12-09, Opus 4.8+) exist for exactly this shape — a long-running *client* tool whose wait would otherwise freeze the turn. You acknowledge the call with `status: "running"`, Claude proceeds (calling the other lookups, updating the user), and your application delivers the deferred result later, reconciled by `tool_use_id`; the API tracks the open call but **never runs the background job** — execution, tracking, and delivery stay yours. (A) returning fake data then overwriting it corrupts the model's view of tool results and is not how async tools work — the protocol has an explicit `running` status precisely so you *don't* lie about the result. (C) a server tool runs on Anthropic's infrastructure with no access to the internal export system, so it cannot do this work at all; server tools also still run *inside* the turn, not around a multi-minute external job. (D) batch requests are for high-throughput offline processing and **explicitly do not support async tools** — the exact exclusion to remember.
 
 ---
 # Practical Exercises
