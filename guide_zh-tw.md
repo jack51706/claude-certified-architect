@@ -10183,6 +10183,8 @@ flowchart TD
 
 **自架 runner(self-hosted runners)。** 預設下,雲端／web／行動／桌面工作階段在 Anthropic 託管的基礎設施上執行。在 **Team 與 Enterprise** 方案上,`claude self-hosted-runner`(2026-08 新增)把**你自己的機器或容器**變成這些工作階段執行的地方 —— 程式碼、密鑰與網路存取都留在你的邊界內,而編排仍由 Anthropic 託管。這是 Claude Code 對應於 Managed Agent 所用之**自架環境**的做法(§24):託管的大腦、*你的*執行基質 —— 當資料落地(data-residency)或網路輸出(egress)規範禁止程式碼離開你的邊界時,這就是答案。伺服器提供的 hooks 仍套用於這些工作階段,因此你提交的 `.claude/` 護欄會跟著工作走到你自己的硬體上。
 
+**企業託管設定 —— 從 Admin Console 治理整支機群。** 在託管方案下,組織不會逐台筆電設定 Claude Code,而是從 **Anthropic 的 Enterprise Admin Console** 推送政策,而 2026 年底的兩項新增讓這種控制變得具體。**`lockedEffortLevel`**(managed settings,2026-12-08)讓管理員為整個組織**鎖定 effort/推理層級**,使個別使用者無法自行調高或調低 —— 這是成本與一致性的槓桿,也是下面 fallback 鏈的治理雙胞胎。登入本身現在也透過 Console 聯合化:**`/login` 支援 Vertex AI 的 Workforce Identity Federation 與 Foundry 的 Microsoft Entra ID**(2026-12-10),再加上 **Vertex 組織的 Google 登入**(2026-12-08),**取代**逐開發者的 `gcloud` / `az` 憑證 —— Claude Code 的前門如今對著與 §29.2 的 WIF 為無人工作負載所用的同一套企業 IdP 驗證。其脈絡與 §29.3 一致:當一項控制必須跨機群維持 —— effort 預算、誰可登入、哪些 hooks 與護欄生效 —— 它就該存在於集中託管的設定與身分裡,而非每位工程師的本機設定。
+
 **韌性:後備模型(fallback models)。** 一次無人值守的運行,可用性不會高於它的模型。**`fallbackModel`** 設定可配置**最多三個**模型,在主模型過載或不可用時**依序**嘗試,讓夜間工作降級到下一個層級,而不是直接失敗 —— 這正是你早已包在暫時性工具錯誤外的重試邏輯,套用到模型鏈上的對應物。子代理與上下文壓縮(compaction)現在也會**繼承工作階段的延伸思考(extended-thinking)設定**,所以後備模型或衍生出的工作者會保留你設定的推理預算,而不是悄悄重置。把後備鏈與 `auto`/`dontAsk` 權限及確定性 hooks 搭配,一次無人值守的運行就能同時扛住*危險動作*與*繁忙的主模型* —— 這兩種最常拖垮排程工作的失敗模式。
 
 **閒置 compaction(idle compaction)。** 除了繁忙的模型,長時間 session 還有第二個拖慢恢復的陷阱:它的 **prompt 快取會在你離開期間到期**。Claude Code 的 prompt 快取大約有**一小時的 TTL**,因此一個閒置超過它的大型對話,會迫使下一個提示從冷狀態重新 prefill *整個*視窗 —— 恰在你恢復工作的那一刻又慢又貴。**閒置 compaction**(2026-10 加入)先行化解:一個超過大小門檻(預設 **200K+ token**)、閒置約 **54 分鐘**的終端機對話,會*在*這一小時快取 TTL 到期**之前**被壓縮 —— 趁快取仍溫熱時摘要(便宜),而非等它失效後才做(一次整窗冷讀)。你回來時面對的是較小、仍在快取中的上下文,而非冷掉的龐然大物。以 `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` 調整門檻、用 `/config` 的 **Idle compaction** 列切換,或在設定中以 `{ "idleCompaction": false }` 完全關閉。它底層就是一般的 compaction —— **有損**(§21.2)—— 所以同一條紀律成立:任何承重內容都該放進 `CLAUDE.md` 或寫到磁碟,絕不可只留在閒置 compaction 可能趁你吃午餐時摘要掉的歷程中。
@@ -16575,6 +16577,20 @@ Associate 考試認證的是另一種工作:勝任且負責任地使用 Claude *
 - D) 針對 agent 流量關閉 MCP 伺服器的 OAuth,改以白名單放行 agent 的來源 IP。
 
 **為何選 C:** 工作負載授權授予(2026-12-08 在 Claude API 與自架 Managed Agents 上為 beta)給 *agent* 一個短命、受限範圍的 OAuth token 去存取下游受 OAuth 保護的 MCP 伺服器,**以一等公民的工作負載身分** —— 它是 Workload Identity Federation(§29.2)面向 MCP 的手足,後者對存取 Claude API 做的是同一件事。因為每個 agent 出示的是*為它*鑄造的 token,你就得到安全團隊要求的逐 agent 歸因與獨立撤銷,且 §25.3 的規則成立:沒有任何東西把使用者憑證向下游轉發。(A)共用靜態機密正是需求明確禁止的反模式 —— 沒有逐 agent 歸因,撤銷也是全有或全無。(B)重放借來的人類工作階段正是 §25.3 警告的 confused-deputy / token 直通陷阱,何況無人看管的 agent 根本沒有人類工作階段可借。(D)IP 白名單完全捨棄了驗證 —— 它什麼都不授予、不認得任何身分,也無法歸因或撤銷單一 agent。
+
+---
+## 問題 331(情境:開發者生產力工具)
+
+**情境:** 一家正在以 Claude Code 標準化的受監管企業有兩個治理問題。第一,工程師在例行工作上不斷調高 **effort/推理層級**,吹爆了成本預算 —— 高層希望它被**全組織鎖定**,讓個別使用者無法更改。第二,Vertex AI 與 Foundry 體系上的開發者用各自的 `gcloud` / `az` 憑證對 Claude Code 驗證,身分團隊希望以公司既有治理工作負載的**同一套企業 IdP**(Workforce Identity Federation / Microsoft Entra ID)取代它。他們希望兩者都集中強制執行,而非逐一要求工程師配合。
+
+**實作這件事的正確方式是什麼?**
+
+- A) 發一則 CLAUDE.md 註記請工程師把 effort 維持在低檔,並以電子郵件說明如何透過企業 IdP 登入。
+- B) 使用 **Anthropic 的 Enterprise Admin Console**:在 managed settings 設定 **`lockedEffortLevel`** 以鎖定全組織的 effort 層級,並採用 Console 的**聯合式 `/login`**(Vertex AI 用 Workforce Identity Federation、Foundry 用 Microsoft Entra ID),它**取代**逐開發者的 `gcloud` / `az` 憑證。 **[CORRECT]**
+- C) 讓每位工程師在本機 `settings.json` 設定自己的 effort 層級,並在團隊 repo 裡存一把共用的 service-account key 供登入。
+- D) 把整個組織改用較小的模型以壓低 effort 上限,並維持 `gcloud` / `az` 登入不變。
+
+**為何選 B:** 這兩項控制都必須跨機群維持,因此屬於**集中託管的設定與身分**,而非落在每位工程師手上 —— 即 §29.3 的原則。`lockedEffortLevel`(managed settings,2026-12-08)讓管理員全組織鎖定 effort/推理層級,使其無法在本機被調高;而 Enterprise Admin Console 的聯合式 `/login`(2026-12-10)讓 Claude Code 對著 Vertex 的 Workforce Identity Federation 與 Foundry 的 Microsoft Entra ID 驗證 —— 與 §29.2 的 WIF 為無人工作負載所用的是同一套 IdP —— 並**取代**開發者的 `gcloud` / `az` 憑證。(A)CLAUDE.md 請求與電子郵件都是建議性文字;兩者都沒有任何強制力,這正是 §29.3 所列的治理失敗。(C)本機 `settings.json` 是逐工程師且可覆寫的 —— 與鎖定的組織政策恰好相反 —— 而 repo 裡的共用 service-account key 正是 §29.2 存在就是要消滅的長期共用機密反模式。(D)改模型是 effort 上限的粗糙、有損代理(它改變的是能力,不只是預算),且完全沒處理登入需求。
 
 ---
 # 實作練習
