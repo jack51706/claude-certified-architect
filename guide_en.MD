@@ -11157,6 +11157,20 @@ It spans the deployment surfaces too: on **Claude Models on Google Cloud (Anthro
 
 > **Pitfall:** putting secrets in Terraform state. The provider manages the *shape* of vaults and service accounts, but a vault's actual credential values are sensitive — keep secret material in the vault's egress-injection model (§29.4) and the state file in an encrypted, access-controlled backend, never a plaintext value in a committed `.tf`.
 
+## 29.14 Observability in Production: Tracing the Platform with OpenTelemetry
+
+Chapter 27 taught you to *evaluate* an agent offline; this is its live twin — *observing* one in production. **API tracing** exports **OpenTelemetry (OTel)** spans of your Claude API traffic to a collector you own, and as of **2026-12-16 it is generally available** — the `telemetry-destinations-2026-08-11` beta header is retired. An admin with the **`roles/claude.admin`** role adds an OTel **destination** (in the Console or over the Admin API) and the platform exports a span per request to it; it runs on the Claude API and, since 2026-12-15, on **Claude Models on Google Cloud (Anthropic managed)**.
+
+What a trace covers is now *end-to-end*, because four additions landed in one week turned it from "one span per `/v1/messages` call" into a picture of everything a request set in motion:
+- **Messages, batches, and the OpenAI-compatible endpoint.** Each Messages call is an `anthropic.messages.create` span; Message Batch requests emit the same span; and `POST /v1/chat/completions` now emits an `anthropic.chat.completions.create` span.
+- **MCP round-trips.** The requests the API sends to *your* MCP servers — `initialize`, `tools/list`, `tools/call` — each get an **MCP client span**, on the Messages API and inside Managed Agents sessions. The `traceparent` your server receives references that span, so **one trace follows a call host → client → server → downstream** — the §25.7 W3C Trace Context story (SEP-414), now emitted for you.
+- **The advisor tool.** Every call the advisor (§20.2) makes to its model is an `anthropic.model_request` span carrying the advisor's model and token usage — so the hidden cost of an executor/advisor split stops being invisible.
+- **Managed-Agents compactions.** A session's automatic compaction is traced under `anthropic.compaction`; its model and token usage ride the spans for its *model requests* (read them there, not off the compaction span — a 2026-12-16 change that breaks any query still reading them from the compaction span).
+
+**Full content vs. metadata — a governance switch, not just a verbosity knob.** A destination set to **Full content** also receives each request's prompts and responses, not just span metadata. That is the lever for deep debugging *and* a data-egress decision: prompts and completions leave to your collector, so a Full-content destination must sit inside your compliance boundary. (Relatedly, the Compliance API Activity Feed now records only a destination URL's **scheme, host, and port** — e.g. `https://collector.example.com` — so the audit trail itself can't leak a path-embedded token.)
+
+**Tracing is not metering.** §29.9's Usage & Cost Analytics answers *"how much did we spend, by project and tag?"* — aggregate, billing-grade. Tracing answers *"what did this one request actually do, and why was it slow or wrong?"* — per-request, including the MCP and advisor sub-calls a cost report never sees. An enterprise wants both: metering for the finance owner, tracing for the on-call engineer.
+
 > **Beyond the foundations exam.** The exam stops at the agent's edge; production starts there. Choose the surface by parity, make every workload prove who it is, govern MCP through identity, and keep secrets out of the model's world entirely — and the same agent you built in Parts I–III becomes something an enterprise can actually run.
 
 # PART V: Claude Certified Architect — Professional (CCAR-P)
@@ -16598,6 +16612,20 @@ What transfers from this guide: the **Claude Application Map appendix** (§2a �
 - D) Lower the effort cap by switching the whole org to a smaller model, and keep `gcloud` / `az` sign-in as-is.
 
 **Why B:** Both controls must hold across a fleet, so they belong in **centrally-managed configuration and identity**, not in each engineer's hands — the §29.3 principle. `lockedEffortLevel` (managed settings, 2026-12-08) lets an admin pin the effort/reasoning level org-wide so it can't be dialed up locally, and the Enterprise Admin Console's federated `/login` (2026-12-10) authenticates Claude Code against Workforce Identity Federation on Vertex and Microsoft Entra ID on Foundry — the same IdP §29.2's WIF uses for unattended workloads — **replacing** developer `gcloud` / `az` credentials. (A) a CLAUDE.md request and an email are advisory prose; nothing enforces either, which is exactly the governance failure §29.3 catalogues. (C) local `settings.json` is per-engineer and overridable — the opposite of a locked org policy — and a shared service-account key in a repo is the long-lived-shared-secret anti-pattern §29.2 exists to kill. (D) changing the model is a crude, lossy proxy for an effort cap (it changes capability, not just budget) and leaves the sign-in requirement entirely unaddressed.
+
+---
+## Question 332 (Scenario: Agentic AI Tools)
+
+**Situation:** A production agent on the Messages API calls three remote MCP servers and consults an **advisor** model mid-turn. Spend is visible in Usage & Cost Analytics, but when a single request runs slowly or a tool returns the wrong result, the on-call engineer has **no way to see which `tools/call` or advisor sub-call was responsible**. The security team also insists that **prompts and completions must not leave the company's compliance boundary**.
+
+**What should the architect set up?**
+
+- A) Rely on Usage & Cost Analytics (§29.9) dashboards, broken down by project and tag, to find the slow request.
+- B) Enable **API tracing**: add an **OpenTelemetry destination** via the Admin API (`roles/claude.admin`). Spans now cover the **MCP client round-trips** (`initialize`/`tools/list`/`tools/call`) and the **advisor's `anthropic.model_request` calls**, with the `traceparent` threading host → server → downstream — so a single trace pinpoints the culprit sub-call. Keep the destination at **metadata only** (not Full content) so prompts never leave, or point a Full-content destination at a collector **inside** the compliance boundary. **[CORRECT]**
+- C) Add `stderr` logging inside each MCP server and grep the logs when something looks wrong.
+- D) Turn on a **Full content** tracing destination pointed at a third-party SaaS collector, for maximum visibility into every request.
+
+**Why B:** The ask is *per-request causal debugging* across MCP and advisor sub-calls — exactly what API tracing now emits (2026-12-15/16): an MCP client span per `tools/call`, an `anthropic.model_request` span per advisor call, correlated by W3C Trace Context. (A) Usage & Cost Analytics is **aggregate, billing-grade** metering (§29.9); it tells you *how much* you spent by project/tag, never *what one request did* or which sub-call was slow — the §29.14 tracing-vs-metering distinction. (C) per-server `stderr` logs miss the advisor calls entirely, aren't correlated into one trace, and can't be threaded by `traceparent` — you'd be reassembling a distributed trace by hand. (D) gets the mechanism right but **violates the stated constraint**: a Full-content destination exports prompts and completions, so pointing it at a third-party SaaS collector sends sensitive content outside the compliance boundary — the exact thing the security team forbade.
 
 ---
 # Practical Exercises

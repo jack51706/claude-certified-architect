@@ -11157,6 +11157,20 @@ flowchart TD
 
 > **陷阱:** 把機密放進 Terraform state。provider 管理的是 vault 與 service account 的*形狀*,但一個 vault 實際的憑證值是敏感的 —— 請把機密材料留在 vault 的 egress 注入模型(§29.4)裡、把 state 檔放在加密且受存取控制的後端,絕不要在提交的 `.tf` 裡放明文值。
 
+## 29.14 生產中的可觀測性:用 OpenTelemetry 追蹤平台
+
+第 27 章教你*離線評測*一個代理;這一節是它的即時雙胞胎 —— 在生產中*觀測*一個代理。**API tracing** 把你 Claude API 流量的 **OpenTelemetry(OTel)** span 匯出到你自己擁有的 collector,而自 **2026-12-16 起它已正式上線(GA)** —— `telemetry-destinations-2026-08-11` beta 標頭已退役。具 **`roles/claude.admin`** 角色的管理員新增一個 OTel **destination**(在主控台或透過 Admin API),平台便為每個請求匯出一個 span 給它;它在 Claude API 上運作,並自 2026-12-15 起也在 **Claude Models on Google Cloud(Anthropic managed)** 上運作。
+
+一條 trace 的涵蓋範圍如今是*端到端*的,因為一週內落地的四項新增,把它從「每個 `/v1/messages` 呼叫一個 span」變成一幅請求所觸發之一切的全景:
+- **Messages、批次與 OpenAI 相容端點。** 每個 Messages 呼叫是一個 `anthropic.messages.create` span;Message Batch 請求發出同樣的 span;而 `POST /v1/chat/completions` 現在發出一個 `anthropic.chat.completions.create` span。
+- **MCP 往返。** API 送往*你的* MCP 伺服器的請求 —— `initialize`、`tools/list`、`tools/call` —— 各自取得一個 **MCP client span**,在 Messages API 上與在 Managed Agents session 內皆然。你的伺服器收到的 `traceparent` 參照那個 span,於是**一條 trace 跟著一個呼叫 host → client → server → downstream** —— 即 §25.7 的 W3C Trace Context 故事(SEP-414),如今由平台替你發出。
+- **Advisor 工具。** advisor(§20.2)對其模型所發的每個呼叫都是一個 `anthropic.model_request` span,攜帶 advisor 的模型與 token 用量 —— 於是 executor/advisor 拆分的隱藏成本不再隱形。
+- **Managed Agents 的壓縮(compaction)。** 一個 session 的自動壓縮被追蹤在 `anthropic.compaction` 之下;它的模型與 token 用量乘載在其*模型請求*的 span 上(從那裡讀,而非從壓縮 span 讀 —— 這是 2026-12-16 的變更,會讓任何仍從壓縮 span 讀取它們的查詢失效)。
+
+**Full content 對 metadata —— 是治理開關,不只是詳盡度旋鈕。** 設為 **Full content** 的 destination 還會收到每個請求的 prompt 與 response,而不只是 span 的中介資料。這是深度除錯的槓桿,*也是*一個資料外流決定:prompt 與完成內容會離開到你的 collector,因此 Full-content destination 必須位於你的合規邊界之內。(相關地,Compliance API 的 Activity Feed 現在只記錄 destination URL 的 **scheme、host 與 port** —— 例如 `https://collector.example.com` —— 於是稽核軌跡本身不會洩漏嵌在路徑裡的 token。)
+
+**Tracing 不是 metering。** §29.9 的 Usage & Cost Analytics 回答的是*「我們花了多少,依 project 與 tag 分」* —— 聚合、帳務等級。Tracing 回答的是*「這一個請求究竟做了什麼,為什麼慢或錯」* —— 逐請求,包含成本報表永遠看不到的 MCP 與 advisor 子呼叫。企業兩者都要:metering 給財務負責人,tracing 給待命工程師。
+
 > **超出基礎認證考試範圍。** 考試止於代理的邊緣;生產從那裡開始。按對等性選平台、讓每個工作負載證明自己是誰、透過身分治理 MCP、讓密鑰徹底離開模型的世界 —— 你在第一到第三部分建好的那個代理,就成了企業真正跑得動的東西。
 
 # 第五部分:Claude Certified Architect — Professional(CCAR-P)
@@ -16591,6 +16605,20 @@ Associate 考試認證的是另一種工作:勝任且負責任地使用 Claude *
 - D) 把整個組織改用較小的模型以壓低 effort 上限,並維持 `gcloud` / `az` 登入不變。
 
 **為何選 B:** 這兩項控制都必須跨機群維持,因此屬於**集中託管的設定與身分**,而非落在每位工程師手上 —— 即 §29.3 的原則。`lockedEffortLevel`(managed settings,2026-12-08)讓管理員全組織鎖定 effort/推理層級,使其無法在本機被調高;而 Enterprise Admin Console 的聯合式 `/login`(2026-12-10)讓 Claude Code 對著 Vertex 的 Workforce Identity Federation 與 Foundry 的 Microsoft Entra ID 驗證 —— 與 §29.2 的 WIF 為無人工作負載所用的是同一套 IdP —— 並**取代**開發者的 `gcloud` / `az` 憑證。(A)CLAUDE.md 請求與電子郵件都是建議性文字;兩者都沒有任何強制力,這正是 §29.3 所列的治理失敗。(C)本機 `settings.json` 是逐工程師且可覆寫的 —— 與鎖定的組織政策恰好相反 —— 而 repo 裡的共用 service-account key 正是 §29.2 存在就是要消滅的長期共用機密反模式。(D)改模型是 effort 上限的粗糙、有損代理(它改變的是能力,不只是預算),且完全沒處理登入需求。
+
+---
+## 問題 332(情境:代理式 AI 工具)
+
+**情境:** 一個在 Messages API 上的生產代理會呼叫三個遠端 MCP 伺服器,並在回合中途諮詢一個 **advisor** 模型。花費在 Usage & Cost Analytics 可見,但當單一請求跑得很慢、或某個工具回傳了錯誤結果時,待命工程師**無從得知是哪一個 `tools/call` 或 advisor 子呼叫造成的**。安全團隊同時堅持 **prompt 與完成內容絕不可離開公司的合規邊界**。
+
+**架構師應該設置什麼?**
+
+- A) 倚靠 Usage & Cost Analytics(§29.9)依 project 與 tag 拆分的儀表板,來找出那個慢請求。
+- B) 啟用 **API tracing**:透過 Admin API(`roles/claude.admin`)新增一個 **OpenTelemetry destination**。span 現在涵蓋 **MCP client 往返**(`initialize`/`tools/list`/`tools/call`)與 **advisor 的 `anthropic.model_request` 呼叫**,並以 `traceparent` 串起 host → server → downstream —— 於是單一一條 trace 就能指出罪魁子呼叫。把 destination 維持在**僅中介資料(metadata only)**(而非 Full content)讓 prompt 永不離開,或把 Full-content destination 指向合規邊界**之內**的 collector。 **[CORRECT]**
+- C) 在每個 MCP 伺服器內加上 `stderr` 日誌,出事時再 grep 日誌。
+- D) 開一個指向第三方 SaaS collector 的 **Full content** tracing destination,以取得對每個請求的最大可見度。
+
+**為何選 B:** 需求是跨 MCP 與 advisor 子呼叫的*逐請求因果除錯* —— 正是 API tracing 現在所發出的(2026-12-15/16):每個 `tools/call` 一個 MCP client span、每個 advisor 呼叫一個 `anthropic.model_request` span,以 W3C Trace Context 相互關聯。(A)Usage & Cost Analytics 是**聚合、帳務等級**的計量(§29.9);它告訴你依 project/tag *花了多少*,永遠不會告訴你*某一個請求做了什麼*或哪個子呼叫慢 —— 即 §29.14 的 tracing 對 metering 之別。(C)逐伺服器的 `stderr` 日誌完全漏掉 advisor 呼叫、無法關聯成一條 trace、也無法用 `traceparent` 串接 —— 你等於在用手重組一條分散式 trace。(D)機制對了,卻**違反題述限制**:Full-content destination 會匯出 prompt 與完成內容,因此把它指向第三方 SaaS collector 等於把敏感內容送出合規邊界 —— 正是安全團隊所禁止的。
 
 ---
 # 實作練習
