@@ -901,5 +901,12 @@
     "tag": "Platform",
     "def_en": "Claude Enterprise control plane for governing Claude Code plugins as org-owned resources (GA 2026-12-14; the ce-plugins-2026-09-01 beta header is retired). Lets an org inventory its plugins and every version, publish new versions from its own CI/CD, and control who may use each plugin. Every version is content-scanned (content_scan.reason, e.g. credential_exposure — values switched from hyphens to underscores at GA); since 2026-12-18 a git-synced update waits for its scan while members keep their version, so the newest version is not automatically the served version — read the served version explicitly.",
     "def_zh": "Claude Enterprise 用來把 Claude Code 外掛當成組織擁有資源來治理的控制平面(2026-12-14 GA;ce-plugins-2026-09-01 beta 標頭已退役)。讓組織盤點其外掛與每一個版本、從自己的 CI/CD 發布新版本,並控制誰可以使用每個外掛。每個版本都會做內容掃描(content_scan.reason,例如 credential_exposure — 其值在 GA 時由連字號改為底線);自 2026-12-18 起,一個 git 同步的更新會等它的掃描完成,同時成員保留自己的版本,於是最新版本不會自動成為被服務(served)版本 — 請明確讀取 served 版本。"
+  },
+  {
+    "term": "Images from MCP tools",
+    "zh": "MCP 工具回傳圖片",
+    "tag": "MCP",
+    "def_en": "Beta (2026-12-18) for the Messages API MCP connector: with the mcp-client-2026-11-21 beta header, Claude receives the images an MCP tool returns, surfaced in the response's mcp_tool_result block, so the model can reason over a tool's visual output in the same turn instead of getting a URL it can't open. Extends MCP tool results to multimodal (the Chapter 22 image path across the MCP boundary); no second request to re-upload the image as an image block.",
+    "def_zh": "Messages API MCP connector 的 beta(2026-12-18):帶上 mcp-client-2026-11-21 beta 標頭,Claude 就會收到 MCP 工具回傳的圖片,呈現在回應的 mcp_tool_result 區塊內,於是模型能在同一回合對工具的視覺輸出推理,而不是拿到一個打不開的 URL。把 MCP 工具結果擴充為多模態(第 22 章的圖片路徑跨越 MCP 邊界);無需第二個請求把圖片當成 image 區塊重新上傳。"
   }
 ]

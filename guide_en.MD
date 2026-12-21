@@ -9746,6 +9746,8 @@ Tool(
 
 > **Pitfall:** modelling user-triggered workflows as *tools*. If a human is meant to pick it from a menu, it is a **Prompt**; if the *model* should decide to call it mid-loop, it is a **Tool**. Reversing this either hides the workflow from users or floods the model's tool list (§25.5).
 
+**Tool results can now carry images, not just text (MCP connector).** The spec has always allowed a tool result to return non-text content, but the **MCP connector** — the Messages API's server-side MCP client (the `mcp_servers[]` + `mcp_toolset` path) — relayed only text back to the model. As of **2026-12-18 (beta)** that gap closes: with the **`mcp-client-2026-11-21`** beta header, Claude *receives* the images an MCP tool returns, surfaced inside the response's **`mcp_tool_result`** block. Architecturally this fuses two things you kept apart before — a tool that *acts* (render a chart, fetch a scanned invoice, screenshot a page) can now hand the model *visual* evidence to reason over in the **same turn**, instead of returning a URL the model cannot open. It is the Chapter 22 multimodal story reaching the MCP boundary: the same server-tool call that did the work returns the picture of the result, with no second round-trip to re-upload it as an `image` block.
+
 ## 25.2 Transports Under the Hood
 
 Chapter 4's table (`stdio` local vs Streamable HTTP remote) is the *decision*. Production failures live in the *mechanics* of each.
@@ -16651,6 +16653,20 @@ What transfers from this guide: the **Claude Application Map appendix** (§2a �
 - D) Have each engineer pin the plugin to a known-good commit in their local settings and update manually when they have time.
 
 **Why B:** Both problems are **org-level control-plane** problems — a managed gate before rollout and a fleet inventory — and that is exactly what the Plugins API adds (§29.15): CI/CD publishing, per-plugin access as policy, a content scan that must pass before a git-synced version is *served*, and an inventory query. (A) a CLAUDE.md request is advisory prose with no enforcement and no inventory — the §29.3 governance failure, and it leaves the auto-rollout race untouched. (C) the `archive` source with a SHA-256 pin (§26.5) genuinely pins *bytes*, but it gives the org **no inventory, no per-engineer access policy, and no scan gate**, and "email the hash each release" is manual coordination that drifts — it secures *what* installs, not *who* may install or *whether it passed review*. (D) local per-engineer pinning is overridable and un-auditable — the opposite of a centrally-enforced policy — and still answers neither the vetting nor the inventory question.
+
+---
+## Question 334 (Scenario: Structured Data Extraction)
+
+**Situation:** A Messages API agent uses the **MCP connector** to call a remote `document-service` MCP server whose `fetch_invoice` tool returns a **scanned invoice as an image**. The agent must read line items — including a hand-stamped total the layout makes obvious — but today it only ever receives a text URL it cannot open, and extraction fails. The team wants the model to reason over the scan **directly, in the same turn**, with the fewest moving parts.
+
+**What enables this?**
+
+- A) Send the **`mcp-client-2026-11-21`** beta header so Claude *receives* the images the MCP tool returns, surfaced in the **`mcp_tool_result`** block — the model then reads the scan as visual input in the same turn. **[CORRECT]**
+- B) Have the `fetch_invoice` tool run server-side OCR and return the extracted text instead of the image.
+- C) In your orchestration code, download the image from the URL and send a **second** Messages request with the scan as an `image` content block.
+- D) Expose the invoice as an MCP **Resource** with a `resources/subscribe` subscription so the client streams the image in.
+
+**Why A:** The requirement is *the model reasoning over the image, in one turn, through the MCP connector* — exactly the beta shipped 2026-12-18: with the `mcp-client-2026-11-21` header, images an MCP tool returns reach the model inside the `mcp_tool_result` block (the Chapter 22 multimodal path, now across the MCP boundary). (B) server-side OCR is a real pattern, but it **throws away the layout** the team explicitly needs — a hand-stamped total and spatial structure are exactly what a text dump loses, and it changes the task instead of enabling it. (C) a second request with a downloaded image works, but it adds a round-trip and bespoke orchestration glue — the opposite of "fewest moving parts," and it abandons the MCP connector's single-turn model. (D) Resources are **application-controlled, read-only context** addressed by URI (§25.1); a subscription pushes *change notifications*, not tool-result images into the model's turn — the wrong primitive for "a tool returned a picture of its result."
 
 ---
 # Practical Exercises
