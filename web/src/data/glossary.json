@@ -894,5 +894,12 @@
     "tag": "Platform",
     "def_en": "OpenTelemetry (OTel) export of per-request spans for Claude API traffic to a destination you own (GA 2026-12-16; added by a roles/claude.admin via Console or Admin API). Covers Messages/batches, the OpenAI-compatible endpoint, MCP client round-trips (initialize/tools/list/tools/call), advisor-tool model calls (anthropic.model_request), and Managed-Agents compactions; a 'Full content' destination also receives prompts/responses, so it must sit inside your compliance boundary. W3C Trace Context (traceparent) threads a call host->client->server->downstream. Per-request debugging, distinct from aggregate Usage & Cost Analytics metering.",
     "def_zh": "把 Claude API 流量的逐請求 span 以 OpenTelemetry(OTel)匯出到你自己擁有的 destination(2026-12-16 GA;由具 roles/claude.admin 者在主控台或透過 Admin API 新增)。涵蓋 Messages/批次、OpenAI 相容端點、MCP client 往返(initialize/tools/list/tools/call)、advisor 工具的模型呼叫(anthropic.model_request),以及 Managed Agents 壓縮;設為「Full content」的 destination 還會收到 prompt/response,因此必須位於合規邊界之內。W3C Trace Context(traceparent)把一個呼叫串成 host->client->server->downstream。屬逐請求除錯,與聚合的 Usage & Cost Analytics 計量不同。"
+  },
+  {
+    "term": "Plugins API",
+    "zh": "Plugins API",
+    "tag": "Platform",
+    "def_en": "Claude Enterprise control plane for governing Claude Code plugins as org-owned resources (GA 2026-12-14; the ce-plugins-2026-09-01 beta header is retired). Lets an org inventory its plugins and every version, publish new versions from its own CI/CD, and control who may use each plugin. Every version is content-scanned (content_scan.reason, e.g. credential_exposure — values switched from hyphens to underscores at GA); since 2026-12-18 a git-synced update waits for its scan while members keep their version, so the newest version is not automatically the served version — read the served version explicitly.",
+    "def_zh": "Claude Enterprise 用來把 Claude Code 外掛當成組織擁有資源來治理的控制平面(2026-12-14 GA;ce-plugins-2026-09-01 beta 標頭已退役)。讓組織盤點其外掛與每一個版本、從自己的 CI/CD 發布新版本,並控制誰可以使用每個外掛。每個版本都會做內容掃描(content_scan.reason,例如 credential_exposure — 其值在 GA 時由連字號改為底線);自 2026-12-18 起,一個 git 同步的更新會等它的掃描完成,同時成員保留自己的版本,於是最新版本不會自動成為被服務(served)版本 — 請明確讀取 served 版本。"
   }
 ]

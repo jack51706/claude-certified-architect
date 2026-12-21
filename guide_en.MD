@@ -11171,6 +11171,17 @@ What a trace covers is now *end-to-end*, because four additions landed in one we
 
 **Tracing is not metering.** §29.9's Usage & Cost Analytics answers *"how much did we spend, by project and tag?"* — aggregate, billing-grade. Tracing answers *"what did this one request actually do, and why was it slow or wrong?"* — per-request, including the MCP and advisor sub-calls a cost report never sees. An enterprise wants both: metering for the finance owner, tracing for the on-call engineer.
 
+## 29.15 Governing Claude Code Plugins: the Plugins API
+
+§26.5 framed a plugin as a *versioned bundle* an engineer installs from a marketplace, and the `archive` source (HTTPS zip + SHA-256 pin) as the air-gapped way to pin exact bytes. That is governance by *trusting the source*. The **Plugins API** — **generally available 2026-12-14** (the `ce-plugins-2026-09-01` beta header is gone) — adds the control plane above it: a Claude Enterprise organization manages its plugins as **org-owned resources** rather than leaving each developer to install whatever a marketplace happens to offer. Three capabilities define it:
+- **Inventory** — enumerate the plugins the org publishes and every version of each, so *"what is our fleet running?"* is a query, not a survey.
+- **Publish from your own pipeline** — push new plugin versions from the org's own CI/CD, so a plugin ships through the same reviewed, auditable pipeline as any other internal artifact.
+- **Control who may use each plugin** — access is an org policy, not a per-engineer install decision.
+
+**The content scan is the security gate.** Every published version is scanned, and the scan can flag issues such as **credential exposure** (surfaced as `content_scan.reason`; note the GA release switched these values from hyphens to underscores — `credential_exposure`, not `credential-exposure` — so code that compares them breaks on upgrade if it still expects the old spelling). The 2026-12-18 refinement makes that gate operational: a **git-synced** update to an org-owned plugin can now **wait for its content scan while members keep the version they have** — the newest version is no longer automatically the *served* version. The architectural lesson is §29.3's, applied to Claude Code's extensibility surface: a plugin carries skills, hooks, MCP configs, and (via mods, §26.5) *unsandboxed* TypeScript, so the org needs a managed gate between "a new version exists" and "engineers are running it," not a race where a synced commit is live the instant it lands.
+
+> **Pitfall:** Plugins API code that assumes the newest version is the served version. After 2026-12-18 a version still pending its content scan is *published but not served* — read the served version explicitly, or your dashboards and rollout logic will name a version your fleet isn't actually running.
+
 > **Beyond the foundations exam.** The exam stops at the agent's edge; production starts there. Choose the surface by parity, make every workload prove who it is, govern MCP through identity, and keep secrets out of the model's world entirely — and the same agent you built in Parts I–III becomes something an enterprise can actually run.
 
 # PART V: Claude Certified Architect — Professional (CCAR-P)
@@ -16626,6 +16637,20 @@ What transfers from this guide: the **Claude Application Map appendix** (§2a �
 - D) Turn on a **Full content** tracing destination pointed at a third-party SaaS collector, for maximum visibility into every request.
 
 **Why B:** The ask is *per-request causal debugging* across MCP and advisor sub-calls — exactly what API tracing now emits (2026-12-15/16): an MCP client span per `tools/call`, an `anthropic.model_request` span per advisor call, correlated by W3C Trace Context. (A) Usage & Cost Analytics is **aggregate, billing-grade** metering (§29.9); it tells you *how much* you spent by project/tag, never *what one request did* or which sub-call was slow — the §29.14 tracing-vs-metering distinction. (C) per-server `stderr` logs miss the advisor calls entirely, aren't correlated into one trace, and can't be threaded by `traceparent` — you'd be reassembling a distributed trace by hand. (D) gets the mechanism right but **violates the stated constraint**: a Full-content destination exports prompts and completions, so pointing it at a third-party SaaS collector sends sensitive content outside the compliance boundary — the exact thing the security team forbade.
+
+---
+## Question 333 (Scenario: Developer Productivity Tools)
+
+**Situation:** An enterprise ships one Claude Code plugin — skills, hooks, an MCP server config, and a **mod** (unsandboxed TypeScript) — to hundreds of engineers through a **git-synced, org-owned** plugin. Security has two problems: the instant someone merges to the plugin repo, the new version is **live on every machine before anyone has vetted it** (a leaked credential or a malicious mod would roll out immediately), and leadership cannot answer *"which plugin versions is our fleet actually running?"*
+
+**What is the right way to govern this?**
+
+- A) Keep the marketplace install and add a CLAUDE.md note asking engineers to review each plugin update before accepting it.
+- B) Use the **Plugins API** (GA 2026-12-14): publish versions from the org's own CI/CD, set who may use the plugin as org policy, and rely on the **content scan gate** — a git-synced version now **waits for its scan** (which flags e.g. `credential_exposure`) while members keep their current version, so the newest commit isn't automatically *served*; query the API for the inventory and the served version. **[CORRECT]**
+- C) Switch the plugin to an `archive` source with a SHA-256 pin and email engineers the new hash on every release.
+- D) Have each engineer pin the plugin to a known-good commit in their local settings and update manually when they have time.
+
+**Why B:** Both problems are **org-level control-plane** problems — a managed gate before rollout and a fleet inventory — and that is exactly what the Plugins API adds (§29.15): CI/CD publishing, per-plugin access as policy, a content scan that must pass before a git-synced version is *served*, and an inventory query. (A) a CLAUDE.md request is advisory prose with no enforcement and no inventory — the §29.3 governance failure, and it leaves the auto-rollout race untouched. (C) the `archive` source with a SHA-256 pin (§26.5) genuinely pins *bytes*, but it gives the org **no inventory, no per-engineer access policy, and no scan gate**, and "email the hash each release" is manual coordination that drifts — it secures *what* installs, not *who* may install or *whether it passed review*. (D) local per-engineer pinning is overridable and un-auditable — the opposite of a centrally-enforced policy — and still answers neither the vetting nor the inventory question.
 
 ---
 # Practical Exercises
